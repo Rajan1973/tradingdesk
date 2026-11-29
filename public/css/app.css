@@ -304,7 +304,7 @@ select.tb option {
   min-height: 0;
 }
 .side {
-  width: 300px;
+  width: 340px;
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -1244,6 +1244,8 @@ table.t.heat td { text-align: center; } table.t.heat td.base { outline: 2px soli
 /* Indicator settings: section headings, tick boxes and hover tips (Key Levels and others). */
 .form-grid .ind-sec { grid-column: 1 / -1; margin: 10px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .form-grid .ind-check span { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.form-grid .ind-check input[type=checkbox] { width: auto; height: auto; flex: none; margin: 0; }
+.form-grid .ind-check span { white-space: nowrap; }
 .ind-tip { cursor: help; color: var(--accent-text); font-size: 12px; }
 /* Analyse tab: rule-based stock analysis and comparison. */
 .an-form { display: grid; gap: 8px; }
@@ -1264,3 +1266,16 @@ table.t.heat td { text-align: center; } table.t.heat td.base { outline: 2px soli
 .an-ask { display: grid; gap: 6px; }
 .an-ask .btn { justify-self: start; text-align: left; }
 .an-err { color: var(--down-text); }
+#sideTabs button { padding: 0 8px; }
+/* Analyse tables: tight columns so two stocks fit side by side */
+.an table.t th, .an table.t td { padding: 4px 5px; }
+.an-cmp td.l { cursor: help; }
+.an-pe td.l .muted, .an h4 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.an-fund td.l:first-child { white-space: normal; }
+.an-markrow { display: inline-flex; gap: 4px; align-items: center; }
+.an-markrow select { height: 24px; font-size: 11px; max-width: 120px; }
+.an-scanbox { margin: 10px 0 0; }
+.an-scanbox summary { cursor: pointer; color: var(--muted); }
+.an-scanbox select { flex: 1; min-width: 0; height: 26px; }
+.an-scan td.l { white-space: normal; }
+.an-scan td.l .muted { font-size: 11px; }

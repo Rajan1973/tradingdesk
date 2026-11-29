@@ -16,6 +16,7 @@ import { VolumeProfile, SessionVolumeProfile } from "./volume-profile.js";
 import { MarketProfileLayer } from "./market-profile-draw.js";
 import { KeyLevelsLayer } from "./keylevels-layer.js";
 import { PaneTable } from "./pane-table.js";
+import { PatternBoxes } from "./pattern-boxes.js";
 import { CatalystLayer, PivotLayer, EarningsLayer } from "./catalyst-layer.js";
 import { markerType } from "../lib/marker-types.js";
 
@@ -816,6 +817,11 @@ export class ChartPane {
         this.main.attachPrimitive(vp);
         this.vpPrims.push(vp);
       }
+      if (res.candleBoxes?.length) {
+        const pb = new PatternBoxes(this, res.candleBoxes);
+        this.main.attachPrimitive(pb);
+        this.vpPrims.push(pb);
+      }
       if (res.keyLevels) {
         const kl = new KeyLevelsLayer(this, res.keyLevels);
         this.main.attachPrimitive(kl);
@@ -988,6 +994,16 @@ export class ChartPane {
     // All of that bar's events, the hovered one first.
     const list = dot ? [dot.event, ...dot.events.filter((x) => x !== dot.event)] : null;
     this.chartEl.style.cursor = list && this.app.tool === "cursor" ? "pointer" : "";
+    const pattern = !list && p.point ? (this.vpPrims || []).map((l) => l.hitTest?.(p.point.x, p.point.y)).find(Boolean) : null;
+    if (pattern) {
+      tip.innerHTML = `<div class="cat-item"><div><span class="cat-dot" style="background:${pattern.bull ? "#26a69a" : "#ef5350"}"></span><b>${esc(pattern.name)}</b> (${esc(pattern.abbr)})</div><div class="cat-meta">${esc(pattern.desc)}</div></div>`;
+      tip.classList.remove("hidden");
+      const r = this.chartEl.getBoundingClientRect();
+      const px = r.left + p.point.x, py = r.top + p.point.y;
+      tip.style.left = `${Math.max(8, Math.min(px + 14, innerWidth - tip.offsetWidth - 8))}px`;
+      tip.style.top = `${py - tip.offsetHeight - 12 > 4 ? py - tip.offsetHeight - 12 : py + 18}px`;
+      return;
+    }
     if (!list || !p.point) {
       tip.classList.add("hidden");
       return;
@@ -1255,7 +1271,7 @@ export class ChartPane {
   deleteSelectedDrawing() {
     const d = this.drawings;
     if (!d.selected) return false;
-    d.items = d.items.filter((x) => x !== d.selected);
+    d.items = d.items.filter((x) => !d.isSelected(x));
     d.selected = null;
     d.update();
     this.app.saveDrawings(this.cfg.symbol, d.items);

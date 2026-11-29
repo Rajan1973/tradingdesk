@@ -1,7 +1,7 @@
 // Rule-based analysis: trend scoring, plans from zones, fundamentals from Financials data, comparison.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trendOf, technical, fundamentals, compare } from "../public/lib/analyse.js";
+import { trendOf, technical, fundamentals, compare, earningsNow, verdict } from "../public/lib/analyse.js";
 
 const DAY = 86400;
 // A smooth series with a little noise so pivots and zones form.
@@ -60,8 +60,53 @@ test("fundamentals: growth, returns, margins, balance sheet; '(183)' is a loss; 
 test("compare: wins per metric (lower P/E wins), leader by total score", () => {
   const s = (tech, fund, pe) => ({ tech: { score: tech, trends: {}, swing: {} }, fund: { score: fund, metrics: { pe } } });
   const c = compare(s(8, 8, 40), s(8, 6, 70));
-  assert.equal(c.rows.find((r) => r.label === "P/E").win, "a");
-  assert.equal(c.rows.find((r) => r.label.startsWith("Technical")).win, "—");
+  assert.equal(c.rows.find((r) => r.label === "P/E FY").win, "a");
+  assert.equal(c.rows.find((r) => r.label === "Tech score").win, "—");
+  assert.ok(c.rows.every((r) => r.label.length <= 15 && r.full), "short labels, full meaning on hover");
+  assert.ok(!c.rows.some((r) => r.label === "P/B"), "a measure neither stock has is left out");
   assert.equal(c.leader, "a");
   assert.equal(compare(s(5, 5, 20), s(5, 5, 20)).leader, null);
+});
+
+test("candle patterns: proper names, short codes and the candles each spans", async () => {
+  const { compute } = await import("../public/lib/indicators.js");
+  const bar = (t, open, high, low, close) => ({ time: t, open, high, low, close, volume: 1 });
+  const bars = [
+    bar(1, 100, 101, 99, 100.5),
+    bar(2, 105, 106, 98, 99), // falling
+    bar(3, 98, 108, 97, 107), // rising, covers it: bullish engulfing over bars 2-3
+    bar(4, 107, 107.25, 101, 107.2), // long lower shadow, small body near the top: hammer
+  ];
+  const boxes = compute("patterns", bars).candleBoxes;
+  const be = boxes.find((b) => b.to === 3);
+  assert.deepEqual([be.abbr, be.name, be.bull, be.from, be.high, be.low], ["BE", "Bullish Engulfing", true, 2, 108, 97]);
+  const h = boxes.find((b) => b.to === 4);
+  assert.deepEqual([h.abbr, h.name, h.from], ["H", "Hammer", 4]);
+  assert.ok(compute("patterns", bars, { style: "Text labels" }).markers.some((m) => m.text === "Bullish Engulfing"));
+});
+
+test("earnings now: EPS and P/E on the last four quarters, the last year and the latest quarter x4", () => {
+  const q = (periods, eps) => ({ income: { periods, rows: [{ label: "Diluted EPS (₹)", values: eps } ] } });
+  const annual = { stats: [{ label: "Price", value: "₹1,000" }], income: { periods: ["FY26"], rows: [{ label: "Diluted EPS (₹)", values: ["20"] }] } };
+  const n = earningsNow(annual, q(["Sep 2026", "Jun 2026", "Mar 2026", "Dec 2025", "Sep 2025"], ["8", "7", "6", "4", "5"]));
+  assert.deepEqual([n.ttm.eps, n.ttm.pe, n.fy.pe, n.quarter.pe, n.quarter.yearAgo], [25, 40, 50, 31.25, 5]);
+  // A missing quarter means no honest trailing-twelve-month figure.
+  assert.ok(Number.isNaN(earningsNow(annual, q(["Sep 2026", "Jun 2026", "Mar 2026", "Sep 2025"], ["8", "7", "6", "5"])).ttm.eps));
+});
+
+test("verdict: strong trend is worth adding, weak trend a short candidate, fundamentals alone by score", () => {
+  const r = (score, w, d, fund) => ({ tech: { score, trends: { "1W": { label: w }, "1D": { label: d } }, swing: { ok: false } }, fund: fund == null ? null : { score: fund, valuation: "Fair" } });
+  assert.equal(verdict(r(8, "Uptrend", "Uptrend", 7)).side, "add");
+  assert.equal(verdict(r(8, "Uptrend", "Uptrend", 3)).side, null, "weak results hold back an add");
+  assert.equal(verdict(r(2, "Sideways", "Downtrend", 6)).side, "short");
+  assert.equal(verdict(r(8, "Uptrend", "Uptrend", 2), "technical").side, "add");
+  assert.equal(verdict(r(5, "Uptrend", "Uptrend", 8), "fundamental").side, "add");
+});
+
+test("candle patterns: each kind can be switched off", async () => {
+  const { compute } = await import("../public/lib/indicators.js");
+  const bar = (t, open, high, low, close) => ({ time: t, open, high, low, close, volume: 1 });
+  const bars = [bar(1, 100, 101, 99, 100.5), bar(2, 105, 106, 98, 99), bar(3, 98, 108, 97, 107), bar(4, 107, 107.25, 101, 107.2)];
+  const boxes = compute("patterns", bars, { hammer: false }).candleBoxes;
+  assert.ok(boxes.some((b) => b.abbr === "BE") && !boxes.some((b) => b.abbr === "H"));
 });

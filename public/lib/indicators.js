@@ -402,6 +402,16 @@ function sessionBreak(key, start, i) {
 }
 
 // ---------- candle patterns ----------
+// The patterns found, with the short code shown in a box's tag and the line shown on hover.
+export const PATTERNS = {
+  bullEngulfing: { name: "Bullish Engulfing", abbr: "BE", bars: 2, bull: true, desc: "A rising candle whose body covers the previous falling candle's body: buyers took over." },
+  bearEngulfing: { name: "Bearish Engulfing", abbr: "BE", bars: 2, bull: false, desc: "A falling candle whose body covers the previous rising candle's body: sellers took over." },
+  hammer: { name: "Hammer", abbr: "H", bars: 1, bull: true, desc: "A small body near the top with a long lower shadow: sellers pushed down, buyers pushed back. Strongest after a fall." },
+  shootingStar: { name: "Shooting Star", abbr: "SS", bars: 1, bull: false, desc: "A small body near the bottom with a long upper shadow: buyers pushed up, sellers pushed back. Strongest after a rise." },
+  morningStar: { name: "Morning Star", abbr: "MS", bars: 3, bull: true, desc: "A falling candle, a small indecisive one, then a rising candle closing past the middle of the first: a possible bottom." },
+  eveningStar: { name: "Evening Star", abbr: "ES", bars: 3, bull: false, desc: "A rising candle, a small indecisive one, then a falling candle closing past the middle of the first: a possible top." },
+};
+
 export function candlePatterns(bars) {
   const markers = [];
   for (let i = 2; i < bars.length; i++) {
@@ -417,51 +427,32 @@ export function candlePatterns(bars) {
       pBull = p.close > p.open;
     let name = null,
       up = true;
-    if (
-      !pBull &&
-      bull &&
-      b.open <= p.close &&
-      b.close >= p.open &&
-      body > pBody
-    )
-      name = "Engulfing";
-    else if (
-      pBull &&
-      !bull &&
-      b.open >= p.close &&
-      b.close <= p.open &&
-      body > pBody
-    ) {
-      name = "Engulfing";
-      up = false;
-    } else if (lower >= 2 * body && upper <= body * 0.5 && body / range < 0.35)
-      name = "Hammer";
-    else if (upper >= 2 * body && lower <= body * 0.5 && body / range < 0.35) {
-      name = "Star";
-      up = false;
-    } else if (
-      pp.close < pp.open &&
-      Math.abs(p.close - p.open) / (p.high - p.low || 1) < 0.3 &&
-      bull &&
-      b.close > (pp.open + pp.close) / 2
-    )
-      name = "Star";
-    else if (
-      pp.close > pp.open &&
-      Math.abs(p.close - p.open) / (p.high - p.low || 1) < 0.3 &&
-      !bull &&
-      b.close < (pp.open + pp.close) / 2
-    ) {
-      name = "Star";
-      up = false;
-    }
-    if (name) {
+    let kind = null;
+    if (!pBull && bull && b.open <= p.close && b.close >= p.open && body > pBody) kind = "bullEngulfing";
+    else if (pBull && !bull && b.open >= p.close && b.close <= p.open && body > pBody) kind = "bearEngulfing";
+    else if (lower >= 2 * body && upper <= body * 0.5 && body / range < 0.35) kind = "hammer";
+    else if (upper >= 2 * body && lower <= body * 0.5 && body / range < 0.35) kind = "shootingStar";
+    else if (pp.close < pp.open && Math.abs(p.close - p.open) / (p.high - p.low || 1) < 0.3 && bull && b.close > (pp.open + pp.close) / 2) kind = "morningStar";
+    else if (pp.close > pp.open && Math.abs(p.close - p.open) / (p.high - p.low || 1) < 0.3 && !bull && b.close < (pp.open + pp.close) / 2) kind = "eveningStar";
+    if (kind) {
+      const k = PATTERNS[kind];
+      name = k.name;
+      up = k.bull;
+      const span = bars.slice(i - k.bars + 1, i + 1);
       markers.push({
         time: b.time,
         position: up === false ? "aboveBar" : "belowBar",
         shape: up === null ? "circle" : up ? "arrowUp" : "arrowDown",
         color: up === null ? "#9598a1" : up ? "#26a69a" : "#ef5350",
         text: name,
+        // For the boxed view: the candles the pattern spans, its short code and what it means.
+        from: span[0].time,
+        high: Math.max(...span.map((x) => x.high)),
+        low: Math.min(...span.map((x) => x.low)),
+        abbr: k.abbr,
+        bull: k.bull,
+        desc: k.desc,
+        kind,
       });
     }
   }
@@ -2663,9 +2654,17 @@ export const INDICATORS = [
     name: "Candlestick Patterns",
     group: "Patterns",
     overlay: true,
-    inputs: [],
+    inputs: [
+      { key: "style", label: "Show as", type: "select", options: ["Boxes", "Text labels"], default: "Boxes", legend: false, tip: "Boxes: a faint box around the pattern's candles with a short code (BE, H, SS, MS, ES); hover for the name. Text labels: the pattern's name with an arrow." },
+      // One tick per pattern, so you can show only the ones you trade.
+      ...Object.entries(PATTERNS).map(([kind, k], i) => ({ key: kind, label: `${k.name} (${k.abbr})`, type: "bool", default: true, legend: false, ...(i === 0 ? { section: "Patterns to show" } : {}) })),
+    ],
     outputs: [],
-    calc: (bars) => ({ markers: candlePatterns(bars) }),
+    calc: (bars, p) => {
+      const list = candlePatterns(bars).filter((m) => p[m.kind] !== false);
+      if (p.style === "Text labels") return { markers: list.map(({ time, position, shape, color, text }) => ({ time, position, shape, color, text })) };
+      return { candleBoxes: list.map(({ from, time, high, low, abbr, text, bull, desc }) => ({ from, to: time, high, low, abbr, name: text, bull, desc })) };
+    },
   },
   {
     id: "fractals",

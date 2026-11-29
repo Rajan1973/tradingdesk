@@ -135,6 +135,29 @@ const num = (s) => {
 const row = (block, label) => (block?.rows || []).find((r) => r.label === label)?.values.map(num) || [];
 const stat = (fin, label) => num(fin?.stats?.find((s) => s.label === label)?.value);
 const cagr = (now, then, years) => (now > 0 && then > 0 ? (Math.pow(now / then, 1 / years) - 1) * 100 : NaN);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthNo = (p) => {
+  const [m, y] = String(p).split(" ");
+  return MONTHS.indexOf(m) >= 0 && +y ? +y * 12 + MONTHS.indexOf(m) : NaN;
+};
+
+// EPS and P/E on three bases: trailing twelve months (the last four quarters, when they run back to
+// back), the last full year, and the latest quarter's EPS × 4. Price comes from the Financials data.
+export function earningsNow(annual, quarterly, price = stat(annual, "Price")) {
+  const epsRow = (block) => (block?.rows || []).find((r) => /EPS/.test(r.label))?.values.map(num) || [];
+  const qEps = epsRow(quarterly?.income), qp = quarterly?.income?.periods || [];
+  const fyEps = epsRow(annual?.income)[0];
+  const backToBack = qp.length >= 4 && [1, 2, 3].every((i) => monthNo(qp[i - 1]) - monthNo(qp[i]) === 3);
+  const ttm = backToBack && qEps.slice(0, 4).every(Number.isFinite) ? qEps.slice(0, 4).reduce((a, b) => a + b, 0) : NaN;
+  const yearAgo = qp.findIndex((p) => monthNo(qp[0]) - monthNo(p) === 12);
+  const pe = (eps) => (price > 0 && eps > 0 ? r2(price / eps) : NaN);
+  return {
+    price,
+    ttm: { eps: r2(ttm), pe: pe(ttm), periods: backToBack ? `${qp[3]} to ${qp[0]}` : "" },
+    fy: { eps: r2(fyEps), pe: pe(fyEps), period: annual?.income?.periods?.[0] || "" },
+    quarter: { eps: r2(qEps[0]), pe: pe(qEps[0] * 4), period: qp[0] || "", yearAgo: yearAgo > 0 ? r2(qEps[yearAgo]) : NaN, yearAgoPeriod: yearAgo > 0 ? qp[yearAgo] : "" },
+  };
+}
 
 // annual / quarterly: /api/financials responses. Each check scores 0, 1 or 2; the total is out of 10.
 export function fundamentals(annual, quarterly) {
@@ -147,7 +170,14 @@ export function fundamentals(annual, quarterly) {
   const qp = quarterly?.income?.periods || [];
   // Latest quarter against the same quarter a year earlier, when both are listed.
   const yoyAt = qp.findIndex((p, i) => i > 0 && p.split(" ")[0] === qp[0].split(" ")[0]);
+  const now = earningsNow(annual, quarterly);
   const m = {
+    years,
+    fy: annual.income.periods?.[0] || "",
+    quarter: qp[0] || "",
+    quarterYearAgo: yoyAt > 0 ? qp[yoyAt] : "",
+    peTtm: now.ttm.pe,
+    epsTtm: now.ttm.eps,
     revenueCagr: r2(cagr(rev[0], rev[years], years)),
     profitCagr: r2(cagr(ni[0], ni[years], years)),
     // EBITDA margin: Yahoo's "operating income" is distorted for groups with a lending arm.
@@ -166,38 +196,69 @@ export function fundamentals(annual, quarterly) {
   };
   const growth = Math.max(m.revenueCagr, m.profitCagr);
   const checks = [
-    { label: `Growth (${years}-year revenue / profit CAGR)`, score: growth >= 15 ? 2 : growth >= 8 ? 1 : 0, value: `${m.revenueCagr}% / ${m.profitCagr}%` },
-    { label: "Latest quarter vs a year ago (revenue / profit)", score: !Number.isFinite(m.qProfitYoy) ? null : m.qProfitYoy >= 15 && m.qRevYoy > 0 ? 2 : m.qProfitYoy > 0 ? 1 : 0, value: Number.isFinite(m.qRevYoy) ? `${m.qRevYoy}% / ${m.qProfitYoy}%` : "not available" },
-    { label: "Return on equity", score: m.roe >= 18 ? 2 : m.roe >= 12 ? 1 : 0, value: `${m.roe}%` },
+    { label: `Growth: ${years}-year yearly CAGR to ${m.fy} (revenue / profit)`, score: growth >= 15 ? 2 : growth >= 8 ? 1 : 0, value: `${m.revenueCagr}% / ${m.profitCagr}%` },
+    { label: m.quarterYearAgo ? `Quarter: ${m.quarter} vs ${m.quarterYearAgo} (revenue / profit)` : `Quarter: ${m.quarter || "latest"} vs a year ago (revenue / profit)`, score: !Number.isFinite(m.qProfitYoy) ? null : m.qProfitYoy >= 15 && m.qRevYoy > 0 ? 2 : m.qProfitYoy > 0 ? 1 : 0, value: Number.isFinite(m.qRevYoy) ? `${m.qRevYoy}% / ${m.qProfitYoy}%` : "not available" },
+    { label: `Return on equity (${m.fy})`, score: m.roe >= 18 ? 2 : m.roe >= 12 ? 1 : 0, value: `${m.roe}%` },
     { label: "EBITDA margin (and its direction)", score: (m.opMargin >= 15 ? 1 : 0) + (m.opMargin >= m.opMarginPrev ? 1 : 0), value: `${m.opMargin}% (was ${m.opMarginPrev}%)` },
     { label: "Balance sheet (debt / equity, free cash flow)", score: (m.debtEquity <= 0.5 ? 1 : 0) + (m.fcfPositive ? 1 : 0), value: `D/E ${m.debtEquity}, FCF ${m.fcfPositive ? "positive" : "mixed or negative"}` },
   ];
   // Out of 10, from the checks that had data.
   const scored = checks.filter((c) => c.score !== null);
   const score = scored.length ? Math.round((scored.reduce((s, c) => s + c.score, 0) / (2 * scored.length)) * 10) : NaN;
-  return { metrics: m, checks, score, valuation: Number.isFinite(m.pe) ? (m.pe > 60 ? "Expensive" : m.pe > 30 ? "Premium" : m.pe > 15 ? "Fair" : "Cheap") : "—" };
+  return { metrics: m, checks, score, now, valuation: Number.isFinite(m.pe) ? (m.pe > 60 ? "Expensive" : m.pe > 30 ? "Premium" : m.pe > 15 ? "Fair" : "Cheap") : "—" };
 }
 
 // ---------- compare two ----------
 // Each row: which stock wins (higher is better unless `lower`), or "—" when either is missing.
 export function compare(a, b) {
+  const fa = a.fund?.metrics, fb = b.fund?.metrics;
+  const yrs = fa?.years || fb?.years || 3;
   const rows = [
-    ["Technical score (0-10)", a.tech?.score, b.tech?.score],
-    ["Fundamental score (0-10)", a.fund?.score, b.fund?.score],
-    ["Weekly trend score", a.tech?.trends["1W"]?.score, b.tech?.trends["1W"]?.score],
-    ["Daily trend score", a.tech?.trends["1D"]?.score, b.tech?.trends["1D"]?.score],
-    ["Revenue growth (CAGR %)", a.fund?.metrics.revenueCagr, b.fund?.metrics.revenueCagr],
-    ["Profit growth (CAGR %)", a.fund?.metrics.profitCagr, b.fund?.metrics.profitCagr],
-    ["Return on equity %", a.fund?.metrics.roe, b.fund?.metrics.roe],
-    ["EBITDA margin %", a.fund?.metrics.opMargin, b.fund?.metrics.opMargin],
-    ["P/E", a.fund?.metrics.pe, b.fund?.metrics.pe, true],
-    ["Price / book", a.fund?.metrics.pb, b.fund?.metrics.pb, true],
-    ["Swing reward/risk", a.tech?.swing.rr, b.tech?.swing.rr],
-  ].map(([label, x, y, lower]) => {
-    const ok = Number.isFinite(x) && Number.isFinite(y);
-    return { label, a: x, b: y, win: !ok || x === y ? "—" : (lower ? x < y : x > y) ? "a" : "b" };
-  });
+    ["Tech score", "Technical score, 0 to 10", a.tech?.score, b.tech?.score],
+    ["Fund score", "Fundamental score, 0 to 10", a.fund?.score, b.fund?.score],
+    ["Weekly trend", "Weekly trend score, -5 to +5", a.tech?.trends["1W"]?.score, b.tech?.trends["1W"]?.score],
+    ["Daily trend", "Daily trend score, -5 to +5", a.tech?.trends["1D"]?.score, b.tech?.trends["1D"]?.score],
+    [`Sales ${yrs}Y CAGR`, `Revenue growth a year, over ${yrs} years of yearly results (%)`, fa?.revenueCagr, fb?.revenueCagr],
+    [`Profit ${yrs}Y CAGR`, `Net profit growth a year, over ${yrs} years of yearly results (%)`, fa?.profitCagr, fb?.profitCagr],
+    ["Qtr sales YoY", "Latest quarter's revenue against the same quarter a year earlier (%)", fa?.qRevYoy, fb?.qRevYoy],
+    ["Qtr profit YoY", "Latest quarter's net profit against the same quarter a year earlier (%)", fa?.qProfitYoy, fb?.qProfitYoy],
+    ["ROE %", "Return on equity, last full year (%)", fa?.roe, fb?.roe],
+    ["EBITDA mgn %", "EBITDA margin, last full year (%)", fa?.opMargin, fb?.opMargin],
+    ["P/E TTM", "Price / earnings on the last four quarters (lower is cheaper)", fa?.peTtm, fb?.peTtm, true],
+    ["P/E FY", "Price / earnings on the last full year (lower is cheaper)", fa?.pe, fb?.pe, true],
+    ["P/B", "Price / book value (lower is cheaper)", fa?.pb, fb?.pb, true],
+    ["Swing R:R", "Swing plan's reward / risk to the first target", a.tech?.swing.rr, b.tech?.swing.rr],
+  ]
+    .filter(([, , x, y]) => Number.isFinite(x) || Number.isFinite(y))
+    .map(([label, full, x, y, lower]) => {
+      const ok = Number.isFinite(x) && Number.isFinite(y);
+      return { label, full, a: x, b: y, win: !ok || x === y ? "—" : (lower ? x < y : x > y) ? "a" : "b" };
+    });
   const wins = { a: rows.filter((r) => r.win === "a").length, b: rows.filter((r) => r.win === "b").length };
   const total = (s) => (s.tech?.score || 0) + (s.fund?.score || 0);
   return { rows, wins, leader: total(a) === total(b) ? null : total(a) > total(b) ? "a" : "b", totals: { a: total(a), b: total(b) } };
+}
+
+// ---------- scanning a list ----------
+// One stock's verdict from its report, using only the parts that were analysed ("both",
+// "technical" or "fundamental"). Add: strong trend with the weekly not falling (and decent
+// results). Short: weak trend with daily and weekly not rising (shorting cash stocks is intraday only).
+export function verdict(r, mode = "both") {
+  const t = r.tech, f = r.fund;
+  const tech = mode !== "fundamental" && t, fund = mode !== "technical" && f;
+  const w = t?.trends?.["1W"]?.label, d = t?.trends?.["1D"]?.label;
+  const fundOk = !fund || !Number.isFinite(f.score) || f.score >= 5;
+  if (tech) {
+    if (t.score >= 7 && w !== "Downtrend" && d === "Uptrend" && fundOk)
+      return { side: "add", why: `Uptrend (technical ${t.score}/10${fund ? `, fundamental ${f.score}/10` : ""})${t.swing.ok ? `, swing entry ${t.swing.entry}` : ""}` };
+    if (t.score <= 3 && d === "Downtrend" && w !== "Uptrend")
+      return { side: "short", why: `Downtrend (technical ${t.score}/10${fund ? `, fundamental ${f.score}/10` : ""})` };
+    return { side: null, why: `Mixed (technical ${t.score}/10)` };
+  }
+  if (fund && Number.isFinite(f.score)) {
+    if (f.score >= 7) return { side: "add", why: `Strong results (fundamental ${f.score}/10, ${f.valuation})` };
+    if (f.score <= 3) return { side: "short", why: `Weak results (fundamental ${f.score}/10, ${f.valuation})` };
+    return { side: null, why: `Average results (fundamental ${f.score}/10)` };
+  }
+  return { side: null, why: "Not enough data" };
 }

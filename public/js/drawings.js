@@ -132,6 +132,16 @@ export class DrawingLayer {
     return this.series?.priceToCoordinate(p) ?? null;
   }
 
+  // Drawings made for one timeframe (Analyse marks) show only on charts of that timeframe.
+  shown(d) {
+    return !d.tf || d.tf === this.pane.cfg.tf;
+  }
+  // A drawing in a group (Analyse marks) is selected along with the rest of its group.
+  isSelected(d) {
+    const s = this.selected;
+    return !!s && (d === s || (!!d.group && d.group === s.group));
+  }
+
   setItems(items) {
     this.items = items || [];
     this.selected = null;
@@ -141,9 +151,9 @@ export class DrawingLayer {
   draw(ctx, size) {
     ctx.save();
     ctx.font = "11px -apple-system, Segoe UI, Roboto, sans-serif";
-    for (const d of [...this.items, ...(this.temp ? [this.temp] : [])]) {
+    for (const d of [...this.items.filter((x) => this.shown(x)), ...(this.temp ? [this.temp] : [])]) {
       try {
-        this.drawOne(ctx, size, d, d === this.selected || d === this.temp);
+        this.drawOne(ctx, size, d, this.isSelected(d) || d === this.temp);
       } catch {
         /* off-screen */
       }
@@ -370,6 +380,7 @@ export class DrawingLayer {
       return Math.hypot(x - (p.x + t * dx), y - (p.y + t * dy));
     };
     for (const d of this.items) {
+      if (!this.shown(d)) continue;
       const pts = d.points.map((p) => ({
         x: this.x(p.time),
         y: this.y(p.price),

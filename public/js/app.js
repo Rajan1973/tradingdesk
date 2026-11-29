@@ -119,13 +119,15 @@ class App {
   }
   saveDrawings(symbol, items) {
     this.state.drawings[symbol] = items.map(
-      ({ id, type, points, text, color, rr }) => ({
+      ({ id, type, points, text, color, rr, tf, group }) => ({
         id,
         type,
         points,
         text,
         color,
         rr,
+        tf,
+        group,
       }),
     );
     for (const p of this.panes)
