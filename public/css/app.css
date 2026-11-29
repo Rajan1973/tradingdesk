@@ -1245,3 +1245,22 @@ table.t.heat td { text-align: center; } table.t.heat td.base { outline: 2px soli
 .form-grid .ind-sec { grid-column: 1 / -1; margin: 10px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .form-grid .ind-check span { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
 .ind-tip { cursor: help; color: var(--accent-text); font-size: 12px; }
+/* Analyse tab: rule-based stock analysis and comparison. */
+.an-form { display: grid; gap: 8px; }
+.an-form .btn { justify-self: start; }
+.an h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.an-stock { border-top: 1px solid var(--border); padding: 10px 0; }
+.an-stock summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.an-chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--panel-2); color: var(--text); }
+.an-acts { gap: 6px; margin: 8px 0 2px; }
+.an-plan { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.an-plan.ok { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.an-plan p { margin: 4px 0 0; font-size: 12px; }
+.an-grid { display: grid; grid-template-columns: auto auto auto auto; gap: 2px 10px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.an-grid span { color: var(--muted); }
+.an-dots { color: var(--accent-text); letter-spacing: 1px; }
+.an-compare table td, .an-tf td, .an-fund td { font-variant-numeric: tabular-nums; }
+.an-win { color: var(--up-text); font-weight: 600; }
+.an-ask { display: grid; gap: 6px; }
+.an-ask .btn { justify-self: start; text-align: left; }
+.an-err { color: var(--down-text); }
