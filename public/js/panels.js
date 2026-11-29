@@ -23,6 +23,8 @@ import {
   magnifierTf,
 } from "../lib/backtest.js";
 import { parseTf } from "../lib/series.js";
+import { parseEntry, parseWatchlistText, pickStock } from "../lib/watchlist-import.js";
+import { renderAnalyse } from "./analyse-panel.js";
 import { GROUPS as PRESET_GROUPS, presetsFor, presetRules } from "../lib/screener-presets.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -60,7 +62,32 @@ const mainInput = (def) =>
 
 // Search-as-you-type under a symbol box: the same search as the chart's symbol box (India or all
 // markets, whichever you last chose there). Click a result, or arrow keys and Enter, to pick it.
-function symbolSuggest(input, onPick) {
+// A typed name or code -> { symbol } | { choices } | { none } | { error }. NSE/BSE first (bare codes and
+// company names mean Indian stocks), then the app's own resolver for other markets (BTCUSDT, AAPL).
+export async function findSymbol(text) {
+  const e = parseEntry(text);
+  if (!e) return { none: true };
+  if (e.symbol) return { symbol: e.symbol };
+  if (e.skip) return { error: `${e.skip} isn't a stock or index that can be charted.` };
+  if (e.query) {
+    const india = (await api.search(e.query, "india").catch(() => [])).filter((r) => /\.(NS|BO)$/i.test(r.symbol));
+    const pick = pickStock(e.query, india);
+    if (!pick.none) return pick;
+    // India mode (the symbol search's default): an unmatched name is reported, not guessed as a US ticker.
+    let all = false;
+    try {
+      all = localStorage.getItem("qt.symMarket") === "all";
+    } catch {}
+    if (!all) return { none: true };
+  }
+  try {
+    return { symbol: (await api.get(`/api/resolve?symbol=${encodeURIComponent(e.resolve || e.query)}`)).id };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+export function symbolSuggest(input, onPick) {
   const box = document.createElement("div");
   box.className = "list sym-suggest";
   box.setAttribute("role", "listbox");
@@ -332,6 +359,7 @@ export function initPanels(app) {
       alerts: renderAlerts,
       calendar: renderCalendar,
       news: () => renderNews(side, app),
+      analyse: () => renderAnalyse(side, app),
     })[sideTab]();
   const renderBottom = () => {
     if (!bottomEl.classList.contains("collapsed"))
@@ -375,7 +403,7 @@ export function initPanels(app) {
       brokers.length
         ? `<optgroup label="Broker portfolios">${brokers.map((n) => opt(n, `${n} portfolio (${app.state.watchlists[n].length})`)).join("")}</optgroup>`
         : ""
-    }</select><button class="btn small" id="wlNew" title="New list">+ List</button>${readOnly ? "" : '<button class="btn small" id="wlSec" title="Add a section heading to group stocks">+ Section</button>'}<button class="btn small" id="wlDel" title="${readOnly ? "Broker portfolios follow your holdings" : "Delete this list"}" ${readOnly ? "disabled" : ""}>Delete</button></div>
+    }</select><button class="btn small" id="wlNew" title="New list">+ List</button><button class="btn small" id="wlImp" title="Import a watchlist from a .txt file (TradingView export, or one name or code per line)">Import</button><input type="file" id="wlFile" accept=".txt,.csv,text/plain" hidden>${readOnly ? "" : '<button class="btn small" id="wlSec" title="Add a section heading to group stocks">+ Section</button>'}<button class="btn small" id="wlDel" title="${readOnly ? "Broker portfolios follow your holdings" : "Delete this list"}" ${readOnly ? "disabled" : ""}>Delete</button></div>
       ${
         readOnly
           ? `<div class="pad hint-text" style="padding:6px 10px">Your ${esc(active)} holdings, updated from the account each time it loads.</div>`
@@ -406,6 +434,41 @@ export function initPanels(app) {
         drawRows();
         app.toast(`Section ${n} added at the bottom. Drag stocks under it.`);
       };
+    $("#wlImp").onclick = () => $("#wlFile").click();
+    $("#wlFile").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      const entries = parseWatchlistText(await file.text()).slice(0, 1000);
+      if (!entries.length) return app.toast("That file has no names or codes in it.", "err");
+      app.toast(`Importing ${entries.filter((x) => !x.section).length} entries from ${esc(file.name)}…`);
+      // Look names up a few at a time, keeping the file's order.
+      const out = new Array(entries.length), missed = [];
+      let next = 0;
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        while (next < entries.length) {
+          const k = next++, x = entries[k];
+          if (x.section) out[k] = SEC + x.section;
+          else if (x.symbol) out[k] = x.symbol;
+          else {
+            const raw = x.query || x.resolve || x.skip;
+            const r = x.skip ? { error: "" } : await findSymbol(raw);
+            if (r.symbol) out[k] = r.symbol;
+            else missed.push(r.choices ? `${raw} (several matches)` : raw);
+          }
+        }
+      }));
+      const list = [...new Set(out.filter(Boolean))];
+      let name = file.name.replace(/\.[^.]+$/, "").trim() || "Imported";
+      for (let n = 2; app.state.watchlists[name]; n++) name = `${file.name.replace(/\.[^.]+$/, "").trim() || "Imported"} (${n})`;
+      app.state.watchlists[name] = list;
+      app.state.activeWatchlist = name;
+      app.persist();
+      renderWatchlist();
+      refreshQuotes();
+      const stocks = list.filter((s) => !isSec(s)).length, secs = list.length - stocks;
+      app.toast(`List "${esc(name)}": ${stocks} stocks${secs ? ` in ${secs} section${secs > 1 ? "s" : ""}` : ""}.${missed.length ? ` Not found: ${esc(missed.slice(0, 8).join(", "))}${missed.length > 8 ? ` and ${missed.length - 8} more` : ""}.` : ""}`, missed.length ? "err" : "", missed.length ? 12000 : 5000);
+    };
     $("#wlDel").onclick = () => {
       if (readOnly) return;
       if (mine.length < 2) return app.toast("Keep at least one list.");
@@ -416,17 +479,19 @@ export function initPanels(app) {
       renderWatchlist();
     };
     const addToList = async (text) => {
-      try {
-        const r = await api.get(`/api/resolve?symbol=${encodeURIComponent(text)}`);
-        const list = wlSymbols();
-        if (!list.includes(r.id)) list.push(r.id);
-        $("#wlAdd").value = "";
-        app.persist();
-        drawRows();
-        refreshQuotes();
-      } catch (err) {
-        app.toast(err.message, "err");
+      const r = await findSymbol(text);
+      if (r.choices) {
+        // Several companies match: show them under the box and let the user pick.
+        $("#wlAdd").dispatchEvent(new Event("input"));
+        return app.toast(`${new Set(r.choices.map((c) => c.symbol.replace(/\.(NS|BO)$/i, ""))).size} stocks match "${esc(text)}". Pick one from the list.`);
       }
+      if (!r.symbol) return app.toast(r.error ? esc(r.error) : `No stock matches "${esc(text)}". Try its NSE code or full name.`, "err");
+      const list = wlSymbols();
+      if (!list.includes(r.symbol)) list.push(r.symbol);
+      $("#wlAdd").value = "";
+      app.persist();
+      drawRows();
+      refreshQuotes();
     };
     if ($("#wlAdd")) {
       $("#wlAdd").placeholder = "Search to add: name or code";
