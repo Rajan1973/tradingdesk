@@ -1296,3 +1296,31 @@ table.t.heat td { text-align: center; } table.t.heat td.base { outline: 2px soli
 .tpl-list td.tpl-name { white-space: normal; }
 .tpl-list td.tpl-name .muted { font-size: 11px; }
 #tplWhat { width: auto; }
+
+/* Ask AI (bottom panel) */
+.ai { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; padding: 10px; height: 100%; min-height: 0; }
+.ai-main { min-width: 0; overflow: auto; }
+.ai-form { display: flex; gap: 6px; }
+.ai-form .in { flex: 1; min-width: 0; }
+.ai-side { border-left: 1px solid var(--border); padding-left: 12px; overflow: auto; min-width: 0; }
+.ai-sidehead { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.ai-sidehead .btn { margin-left: auto; }
+.ai-si { display: flex; align-items: center; border-radius: 4px; }
+.ai-si:hover, .ai-si.on { background: var(--hover); }
+.ai-si button { border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.ai-si button:first-child { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; text-align: left; }
+.ai-si button:first-child span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-x { padding: 4px 8px; color: var(--muted) !important; opacity: 0; }
+.ai-si:hover .ai-x, .ai-x:focus-visible { opacity: 1; }
+.ai-x:hover { color: var(--down-text) !important; }
+.ai-set { margin-top: 12px; display: grid; gap: 6px; }
+.ai-set summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
+.ai-set .field { margin-bottom: 6px; }
+.ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.ai-head .btn { margin-left: auto; }
+.ai-text { line-height: 1.5; max-width: 900px; }
+.ai-tbl td { white-space: normal; vertical-align: top; }
+.ai-tbl td:first-child { white-space: nowrap; }
+.ai-tbl a { color: var(--accent-text); }
+.ai-ok { color: var(--up-text); font-weight: 600; margin-right: 4px; }
+@media (max-width: 1100px) { .ai { grid-template-columns: 1fr; } .ai-side { border-left: 0; padding-left: 0; } }

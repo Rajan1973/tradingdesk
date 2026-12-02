@@ -25,6 +25,7 @@ import {
 import { parseTf } from "../lib/series.js";
 import { parseEntry, parseWatchlistText, pickStock } from "../lib/watchlist-import.js";
 import { renderAnalyse } from "./analyse-panel.js";
+import { renderAskAI } from "./ai-panel.js";
 import { GROUPS as PRESET_GROUPS, presetsFor, presetRules } from "../lib/screener-presets.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -370,6 +371,7 @@ export function initPanels(app) {
         heatmap: renderHeatmap,
         seasonals: () => renderSeasonals(bottom, app),
         financials: () => renderFinancials(bottom, app),
+        askai: () => renderAskAI(bottom, app),
         paper: renderPaper,
         broker: () => renderBroker(bottom, app, P),
         editor: renderEditor,

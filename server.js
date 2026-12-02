@@ -19,6 +19,7 @@ import * as info from "./lib/market-info.js";
 import * as brokers from "./lib/brokers.js";
 import * as gtt from "./lib/gtt.js";
 import * as stockCheck from "./lib/stock-check.js";
+import * as ai from "./lib/ai.js";
 import * as orderflow from "./lib/orderflow.js";
 import * as cryptoflow from "./lib/cryptoflow.js";
 import * as upstox from "./lib/upstox.js";
@@ -546,6 +547,18 @@ async function handle(req, res) {
       }
     }
     if (p === "/api/stockcheck") return send(res, 200, await stockCheck.check(q.q, q.days));
+    // Ask AI: only from this computer, since the AI key is used on its behalf.
+    if (p.startsWith("/api/ai/")) {
+      const ip = req.socket.remoteAddress || "";
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(ip)) return send(res, 403, { error: "Ask AI can only be used from this computer." });
+      if (p === "/api/ai/settings" && req.method === "GET") return send(res, 200, ai.publicSettings());
+      if (p === "/api/ai/settings" && req.method === "PUT") return send(res, 200, ai.saveSettings(await readBody(req)));
+      if (p === "/api/ai/models") return send(res, 200, { models: await ai.models() });
+      if (p === "/api/ai/ask" && req.method === "POST") return send(res, 200, await ai.ask(await readBody(req)));
+      if (p === "/api/ai/answers" && req.method === "GET") return send(res, 200, ai.answers().map(({ id, mode, question, at }) => ({ id, mode, question, at })));
+      if (p === "/api/ai/answer" && req.method === "GET") return send(res, 200, ai.answers().find((a) => a.id === q.id) || { error: "Not found" });
+      if (p === "/api/ai/answers" && req.method === "DELETE") return send(res, 200, ai.deleteAnswers(q.id));
+    }
     if (p === "/api/orderflow/names") return send(res, 200, orderflow.names());
     if (p === "/api/orderflow/bars") {
       const w = orderflow.instrumentOf(q.symbol);
