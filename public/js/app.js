@@ -344,20 +344,22 @@ class App {
   // indicators with their settings. Kept in state.templates (data/state.json) under the name you give it.
   openTemplates() {
     const all = (this.state.templates ||= {});
+    // A layout saved without stocks opens with the stocks already on screen.
     const summary = (t) =>
-      t.panes.map((c) => `${ticker(c.symbol)} ${c.tf}${c.indicators?.length ? ` · ${c.indicators.length} ind.` : ""}`).join(", ");
+      (t.stocks === false ? "Your stocks: " : "") +
+      t.panes.map((c) => `${t.stocks === false ? "" : `${ticker(c.symbol)} `}${c.tf}${c.indicators?.length ? ` · ${c.indicators.length} ind.` : ""}`).join(", ");
     const rows = Object.entries(all)
       .sort((a, b) => b[1].savedAt - a[1].savedAt)
       .map(
         ([name, t]) =>
-          `<tr><td class="l"><b>${esc(name)}</b><div class="hint-text">${esc(summary(t))}</div></td><td class="l muted">${layoutById(t.layout)?.count ?? 1}</td><td class="muted">${new Date(t.savedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</td><td><button class="btn small primary" data-load="${esc(name)}">Open</button> <button class="btn small" data-del="${esc(name)}" title="Delete">×</button></td></tr>`,
+          `<tr><td class="l"><button class="btn small primary" data-load="${esc(name)}">Open</button></td><td class="l tpl-name"><b>${esc(name)}</b> <span class="muted">${t.stocks === false ? "layout only" : "layout + stocks"}</span><div class="hint-text">${esc(summary(t))}</div></td><td class="muted">${layoutById(t.layout)?.count ?? 1}</td><td class="muted">${new Date(t.savedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</td><td><button class="btn small" data-del="${esc(name)}" title="Delete ${esc(name)}" aria-label="Delete ${esc(name)}">×</button></td></tr>`,
       )
       .join("");
     const card = this.modal(
       "Layouts",
-      `<div class="row-flex"><input id="tplName" class="search-in" style="flex:1" placeholder="Name for the current layout, e.g. Morning scan" autocomplete="off"><button class="btn primary" id="tplSave">Save current</button></div>
-      <p class="hint-text">Saves the ${this.panes.length} chart${this.panes.length === 1 ? "" : "s"} on screen with their stocks, timeframes, chart types and indicators. Saving with an existing name replaces it.</p>
-      ${rows ? `<table class="t"><thead><tr><th class="l">Saved layout</th><th class="l">Charts</th><th>Saved</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="hint-text">No saved layouts yet.</p>'}`,
+      `<div class="row-flex"><input id="tplName" class="search-in" style="flex:1" placeholder="Name for the current layout, e.g. Morning scan" autocomplete="off"><select id="tplWhat" class="in" aria-label="What to save"><option value="stocks">Layout + stocks</option><option value="layout"${this.state.tplWhat === "layout" ? " selected" : ""}>Layout only</option></select><button class="btn primary" id="tplSave">Save current</button></div>
+      <p class="hint-text">Saves the ${this.panes.length} chart${this.panes.length === 1 ? "" : "s"} on screen with their timeframes, chart types and indicators. <b>Layout + stocks</b> also keeps each chart's stock; <b>Layout only</b> opens with the stocks you have on screen at the time. Saving with an existing name replaces it.</p>
+      ${rows ? `<table class="t tpl-list"><thead><tr><th class="l"></th><th class="l">Saved layout</th><th>Charts</th><th>Saved</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="hint-text">No saved layouts yet.</p>'}`,
       { wide: true },
     );
     const name = card.querySelector("#tplName");
@@ -368,7 +370,9 @@ class App {
       if (all[n] && !confirm(`Replace the saved layout "${n}"?`)) return;
       try {
         // A JSON copy, the same form the app saves state in, so nothing live is carried along.
-        all[n] = { layout: this.state.layout, active: this.panes.indexOf(this.active), panes: JSON.parse(JSON.stringify(this.panes.map((p) => p.cfg))), savedAt: Date.now() };
+        const what = card.querySelector("#tplWhat").value;
+        this.state.tplWhat = what;
+        all[n] = { layout: this.state.layout, active: this.panes.indexOf(this.active), panes: JSON.parse(JSON.stringify(this.panes.map((p) => p.cfg))), stocks: what !== "layout", savedAt: Date.now() };
       } catch (e) {
         return this.toast(`Couldn't save the layout: ${e.message}`, "err");
       }
@@ -400,9 +404,12 @@ class App {
     const t = this.state.templates?.[n];
     if (!t) return;
     this.closeModal();
+    // Layout only: each chart keeps the stock now in that position (extra charts get the active one).
+    const now = this.panes.map((p) => p.cfg.symbol), main = this.active?.cfg.symbol || now[0];
     while (this.panes.length) this.panes.pop().destroy();
     this.active = null;
     this.state.panes = JSON.parse(JSON.stringify(t.panes));
+    if (t.stocks === false && main) this.state.panes.forEach((c, i) => (c.symbol = now[i] || main));
     this.state.active = t.active ?? 0;
     this.setLayout(t.layout);
     this.toast(`Opened layout "${n}".`);

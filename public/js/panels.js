@@ -398,22 +398,75 @@ export function initPanels(app) {
     if (![...mine, ...brokers].includes(app.state.activeWatchlist)) app.state.activeWatchlist = mine[0];
     const active = app.state.activeWatchlist;
     const readOnly = isBrokerList(active);
-    const opt = (n, label = n) => `<option value="${esc(n)}" ${n === active ? "selected" : ""}>${esc(label)}</option>`;
-    side.innerHTML = `<div class="wl-head"><select class="in" id="wlSel"><optgroup label="My lists">${mine.map((n) => opt(n)).join("")}</optgroup>${
-      brokers.length
-        ? `<optgroup label="Broker portfolios">${brokers.map((n) => opt(n, `${n} portfolio (${app.state.watchlists[n].length})`)).join("")}</optgroup>`
-        : ""
-    }</select><button class="btn small" id="wlNew" title="New list">+ List</button><button class="btn small" id="wlImp" title="Import a watchlist from a .txt file (TradingView export, or one name or code per line)">Import</button><input type="file" id="wlFile" accept=".txt,.csv,text/plain" hidden>${readOnly ? "" : '<button class="btn small" id="wlSec" title="Add a section heading to group stocks">+ Section</button>'}<button class="btn small" id="wlDel" title="${readOnly ? "Broker portfolios follow your holdings" : "Delete this list"}" ${readOnly ? "disabled" : ""}>Delete</button></div>
+    const label = (n) => (isBrokerList(n) ? `${n} portfolio (${app.state.watchlists[n].length})` : n);
+    side.innerHTML = `<div class="wl-head"><button class="in wl-pick" id="wlSel" aria-haspopup="listbox" title="Switch list"><span>${esc(label(active))}</span><span aria-hidden="true">▾</span></button><button class="btn small" id="wlNew" title="New list">+ List</button><button class="btn small" id="wlImp" title="Import a watchlist from a .txt file (TradingView export, or one name or code per line)">Import</button><input type="file" id="wlFile" accept=".txt,.csv,text/plain" hidden>${readOnly ? "" : '<button class="btn small" id="wlSec" title="Add a section heading to group stocks">+ Section</button>'}<button class="btn small" id="wlDel" title="${readOnly ? "Broker portfolios follow your holdings" : "Delete this list"}" ${readOnly ? "disabled" : ""}>Delete</button></div>
       ${
         readOnly
           ? `<div class="pad hint-text" style="padding:6px 10px">Your ${esc(active)} holdings, updated from the account each time it loads.</div>`
           : `<div style="padding:8px"><input class="in" id="wlAdd" placeholder="Add symbol (Enter)" style="width:100%"></div>`
       }<div id="wlRows"></div>`;
-    $("#wlSel").onchange = (e) => {
-      app.state.activeWatchlist = e.target.value;
+    const deleteList = (n) => {
+      if (mine.length < 2) return app.toast("Keep at least one list.");
+      const count = (app.state.watchlists[n] || []).filter((s) => !isSec(s)).length;
+      if (!confirm(`Delete the list "${n}" (${count} stock${count === 1 ? "" : "s"})?\n\nThis can't be undone.`)) return;
+      delete app.state.watchlists[n];
+      if (app.state.activeWatchlist === n) app.state.activeWatchlist = mine.find((x) => x !== n);
       app.persist();
       renderWatchlist();
       refreshQuotes();
+    };
+    const renameList = (n) => {
+      const to = prompt(`New name for the list "${n}":`, n)?.trim();
+      if (!to || to === n) return;
+      if (app.state.watchlists[to]) return app.toast(`There's already a list called "${to}".`, "err");
+      if (isBrokerList(to)) return app.toast(`"${to}" is a broker portfolio's name; choose another.`, "err");
+      // Rebuilt in the same order, so the list keeps its place in the menu.
+      app.state.watchlists = Object.fromEntries(Object.entries(app.state.watchlists).map(([k, v]) => [k === n ? to : k, v]));
+      if (app.state.activeWatchlist === n) app.state.activeWatchlist = to;
+      app.persist();
+      renderWatchlist();
+      app.toast(`Renamed "${n}" to "${to}".`);
+    };
+    // The list picker: a menu rather than a plain pulldown, so each of your own lists has rename and delete buttons.
+    $("#wlSel").onclick = (e) => {
+      const open = document.querySelector(".wl-menu");
+      if (open) return open.close(); // a second click on the picker closes it
+      const btn = e.currentTarget, m = document.createElement("div");
+      m.className = "chart-menu wl-menu";
+      m.setAttribute("role", "listbox");
+      const item = (n, del) => `<div class="wl-mi${n === active ? " on" : ""}"><button data-pick="${esc(n)}" role="option" aria-selected="${n === active}">${esc(label(n))}</button>${del ? `<button class="wl-mact" data-ren="${esc(n)}" title="Rename the list ${esc(n)}" aria-label="Rename the list ${esc(n)}">✎</button>` : ""}${del && mine.length > 1 ? `<button class="wl-mact wl-mdel" data-del="${esc(n)}" title="Delete the list ${esc(n)}" aria-label="Delete the list ${esc(n)}">✕</button>` : ""}</div>`;
+      m.innerHTML = `<div class="wl-mh">My lists</div>${mine.map((n) => item(n, true)).join("")}${brokers.length ? `<div class="wl-mh">Broker portfolios</div>${brokers.map((n) => item(n, false)).join("")}` : ""}`;
+      document.body.appendChild(m);
+      const r = btn.getBoundingClientRect();
+      m.style.left = `${r.left}px`;
+      m.style.top = `${r.bottom + 2}px`;
+      m.style.width = `${Math.max(r.width, 220)}px`;
+      const close = (ev) => {
+        if (ev && ev.type === "keydown" && ev.key !== "Escape") return;
+        if (ev && ev.type === "mousedown" && (m.contains(ev.target) || btn.contains(ev.target))) return;
+        m.remove();
+        removeEventListener("mousedown", close, true);
+        removeEventListener("keydown", close, true);
+        if (ev?.type === "keydown") btn.focus();
+      };
+      m.close = () => close();
+      setTimeout(() => (addEventListener("mousedown", close, true), addEventListener("keydown", close, true)));
+      m.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => {
+        close();
+        app.state.activeWatchlist = b.dataset.pick;
+        app.persist();
+        renderWatchlist();
+        refreshQuotes();
+      }));
+      m.querySelectorAll("[data-ren]").forEach((b) => (b.onclick = () => {
+        close();
+        renameList(b.dataset.ren);
+      }));
+      m.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => {
+        close();
+        deleteList(b.dataset.del);
+      }));
+      m.querySelector(".wl-mi.on button, [data-pick]")?.focus();
     };
     $("#wlNew").onclick = () => {
       const n = prompt("Name for the new list:");
@@ -469,15 +522,7 @@ export function initPanels(app) {
       const stocks = list.filter((s) => !isSec(s)).length, secs = list.length - stocks;
       app.toast(`List "${esc(name)}": ${stocks} stocks${secs ? ` in ${secs} section${secs > 1 ? "s" : ""}` : ""}.${missed.length ? ` Not found: ${esc(missed.slice(0, 8).join(", "))}${missed.length > 8 ? ` and ${missed.length - 8} more` : ""}.` : ""}`, missed.length ? "err" : "", missed.length ? 12000 : 5000);
     };
-    $("#wlDel").onclick = () => {
-      if (readOnly) return;
-      if (mine.length < 2) return app.toast("Keep at least one list.");
-      if (!confirm(`Delete the list "${active}"?`)) return;
-      delete app.state.watchlists[active];
-      app.state.activeWatchlist = mine.find((n) => n !== active);
-      app.persist();
-      renderWatchlist();
-    };
+    $("#wlDel").onclick = () => !readOnly && deleteList(active);
     const addToList = async (text) => {
       const r = await findSymbol(text);
       if (r.choices) {
