@@ -6,14 +6,17 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 
+process.env.QT_OFFLINE = "1"; // no Yahoo / NSE calls from these tests
 process.env.QT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "qt-ai-"));
 const ai = await import("../lib/ai.js");
 
-let calls = 0, reply = "Bharat Electronics makes defence electronics.";
+let lastPrompt = "", calls = 0, reply = "Bharat Electronics makes defence electronics.";
 const fake = http.createServer((req, res) => {
   if (req.headers.authorization !== "Bearer test-key") return res.writeHead(401).end(JSON.stringify({ error: { message: "Invalid API key" } }));
   if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gemini-2.5-flash" }, { id: "llama-3.3-70b" }] }));
   calls++;
+  let b = "";
+  req.on("data", (c) => (b += c)).on("end", () => (lastPrompt = JSON.parse(b || "{}").messages?.[1]?.content || ""));
   res.writeHead(200, { "Content-Type": "application/json", "X-Routed-Via": "google/gemini-2.5-flash" });
   res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }));
 });
@@ -75,4 +78,40 @@ test("a call that never reaches the AI doesn't count toward the daily limit", as
   ai.saveSettings({ clearKey: true });
   await assert.rejects(ai.ask({ mode: "question", question: "What does Infosys the company do?" }), /key/);
   assert.equal(ai.publicSettings().usedToday, before);
+});
+
+test("a question about today goes to Market today, with the day's data in the prompt", async () => {
+  ai.saveSettings({ key: "test-key", dailyCap: 50 });
+  const r = await ai.ask({ mode: "question", question: "give me post market analysis of indian equity market for today" });
+  assert.equal(r.mode, "market");
+  assert.match(lastPrompt, /NIFTY 500 BREADTH/);
+  assert.match(lastPrompt, /ONLY the data below/);
+  assert.equal((await ai.ask({ mode: "market" })).mode, "market", "an empty Market today asks for the full wrap");
+});
+
+test("Tijori source: the connector is started, a theme goes through its screener, errors come back plainly", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qt-tj-"));
+  fs.mkdirSync(path.join(dir, "src"));
+  // A stand-in Tijori MCP server: one JSON-RPC message per line on stdin/stdout.
+  fs.writeFileSync(path.join(dir, "src", "index.js"), `
+    let buf = "";
+    process.stdin.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf(String.fromCharCode(10))) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (m.id == null) continue;
+      let result = {};
+      if (m.method === "tools/call") {
+        const a = m.params.arguments;
+        if (a.alternate === "makes Pumps") result = { content: [{ type: "text", text: JSON.stringify({ results: [{ name: "KSB", slug: "ksb", "nse symbol": "KSB", "additional info": "65.0% from Pumps", segment: "Engineering" }, { name: "Kirloskar Brothers", slug: "kb", "nse symbol": "KIRLOSBROS", "additional info": "100.0% from Pumps" }] }) }] };
+        else if (a.alternate === "makes Broken") result = { isError: true, content: [{ type: "text", text: JSON.stringify({ message: "No sessionid cookie. Run: node discover.js --reauth" }) }] };
+        else result = { content: [{ type: "text", text: JSON.stringify({ results: [] }) }] };
+      }
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + String.fromCharCode(10)); } });`);
+  ai.saveSettings({ key: "test-key", dailyCap: 50, tijoriDir: dir });
+  assert.throws(() => ai.saveSettings({ tijoriDir: os.tmpdir() }), /Tijori connector/);
+  reply = '{"products":["Pumps"]}';
+  const r = await ai.ask({ mode: "theme", question: "pump makers", source: "tijori" });
+  assert.deepEqual(r.result.stocks.map((s) => s.symbol), ["YAHOO:KIRLOSBROS.NS", "YAHOO:KSB.NS"], "sorted by share of revenue");
+  assert.equal(r.result.stocks[1].proof[0].tijori, true);
+  assert.deepEqual(r.result.keywords, ["Pumps"]);
+  const tj = await import("../lib/tijori.js");
+  await assert.rejects(tj.call(dir, "screen_companies", { alternate: "makes Broken" }), /login has expired/);
+  tj.stop();
 });

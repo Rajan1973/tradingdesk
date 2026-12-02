@@ -1324,3 +1324,10 @@ table.t.heat td { text-align: center; } table.t.heat td.base { outline: 2px soli
 .ai-tbl a { color: var(--accent-text); }
 .ai-ok { color: var(--up-text); font-weight: 600; margin-right: 4px; }
 @media (max-width: 1100px) { .ai { grid-template-columns: 1fr; } .ai-side { border-left: 0; padding-left: 0; } }
+.ai-text h4 { margin: 10px 0 4px; font-size: 13px; }
+.ai-text p { margin: 4px 0; }
+.ai-text ul, .ai-text ol { margin: 4px 0 6px; padding-left: 20px; }
+.ai-text li { margin: 2px 0; }
+.ai-main .hint-text a { color: var(--accent-text); }
+.ai-src { margin-top: 8px; font-size: 12px; }
+.ai-src ul { margin: 4px 0; padding-left: 18px; }
