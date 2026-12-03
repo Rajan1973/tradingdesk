@@ -122,7 +122,10 @@ export async function renderBroker(el, app, panels) {
            <div class="row-flex"><label class="field">TOTP<input id="brTotp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" style="width:90px"></label>
            <label class="field">MPIN<input id="brMpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="width:90px"></label>
            <button class="btn primary" id="brLogin" style="align-self:end">Log in to ${esc(s.name)}</button></div>`
-        : `<p>${esc(s.name)} needs a login once a day. ${esc(s.brokerName)}'s own login page opens in a pop-up window.</p><button class="btn primary" id="brLogin">Log in to ${esc(s.name)}</button>`);
+        : `<p>${esc(s.name)} needs a login once a day. ${esc(s.brokerName)}'s own login page opens in a pop-up window.</p>${
+            // The broker sends you back to port 3777 (its registered Redirect URL); a copy on another port can't receive it.
+            location.port !== "3777" ? `<p class="an-err">This copy of Quant Terminal is on port ${esc(location.port)} because Windows reserved port 3777, so ${esc(s.brokerName)} can't send you back after login. See "Port reserved by Windows" in the manual for the one-time fix, then restart the computer.</p>` : ""
+          }<button class="btn primary" id="brLogin">Log in to ${esc(s.name)}</button>`);
   } else {
     view.loginError[b] = null;
     body = `<div id="brData" class="hint-text">Loading ${esc(s.name)} portfolio…</div>`;
